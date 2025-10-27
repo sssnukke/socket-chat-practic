@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+      <meta charset="UTF-8">
+      <title>Чат с комнатами</title>
+</head>
+<body>
+<h2>Чат с комнатами</h2>
+
+<div>
+      <input id="username" placeholder="Ваш ник">
+      <input id="roomName" placeholder="Название комнаты">
+      <button id="joinBtn">Подключиться</button>
+      <button id="leaveBtn">Выйти</button>
+</div>
+
+<div>
+      <input id="msg" placeholder="Сообщение">
+      <button id="sendBtn">Отправить</button>
+</div>
+
+<div id="messages" style="border:1px solid #ccc; height:200px; overflow-y:auto;"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="client.js"></script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import {Server} from "http";
 import { Server as IOServer } from "socket.io";
 import * as http from "node:http";
 import cors from 'cors';
-const {PrismaClient} = require('@prisma/client')
+import { PrismaClient } from "@prisma/client";
 
 class SocketServer {
     private app: Application
@@ -34,70 +34,78 @@ class SocketServer {
     }
 
     private configureSocketEvents() {
-        this.io.on('connection', (socket) => {
-            console.log(`Подключился:${socket.id}\nСобытие: connection\nID: ${socket.id}`);
+        this.io.on("connection", (socket) => {
+            console.log(`Подключился: ${socket.id}`);
 
-            socket.on('login', async (userId) => {
-                const client = new PrismaClient()
-                const existingUser = await client.user.findUnique({
-                    where: { id: userId }
-                });
+            socket.on("joinRoom", async ({ userName, roomName }) => {
+                if (!roomName || !userName) return;
 
-                let user;
-
-                if (!existingUser) {
-                    console.log('Пользователь не найден');
-                    user = await client.user.create({
-                        data: {
-                            userId: userId,
-                            online: true,
-                        }
-                    })
-                } else {
-                    console.log('Пользователь найден')
-                    user = await client.user.update({
-                        data: {
-                            online: true,
-                        }
-                    })
+                let room = await this.prisma.room.findUnique({ where: { name: roomName } });
+                if (!room) {
+                    room = await this.prisma.room.create({ data: { name: roomName } });
                 }
-                socket.broadcast.emit('login', `Отправка всем о том что ${user}`)
-            })
 
-            socket.on('logout', async (userId) => {
-                console.log(`Попытка выхода пользователя: ${userId}`);
-
-                const user = await this.prisma.user.update({
-                    where: { id: userId },
-                    data: {
-                        online: false,
-                    }
+                await this.prisma.user.create({
+                    data: { socketId: socket.id, name: userName, roomId: room.id },
                 });
 
-                socket.broadcast.emit('user-logout', {
-                    userId: user.id,
-                    online: user.online,
-                    message: `Пользователь ${user.id} вышел из системы`
-                });
+                socket.join(roomName);
+                console.log(`${userName} вошёл в комнату ${roomName}`);
 
-                socket.emit('logout-success', {
-                    userId: user.id,
-                    online: user.online,
-                    message: 'Вы успешно вышли из системы'
-                });
+                this.io.to(roomName).emit("roomMessage", `${userName} присоединился к комнате`);
 
+                const users = await this.prisma.user.findMany({ where: { roomId: room.id } });
+                console.log(`В комнате "${roomName}" сейчас ${users.length} пользователей`);
             });
 
-            socket.emit('server-message', 'Привет, ты подключился!\nСобытие: server-message\nID: ${socket.id}')
-            socket.on('client-message', (message) => {
-                console.log(`${message}\nСобытие: client-message\nID: ${socket.id}`);
-                socket.emit('server-message', `${message}\nСобытие: server-message\nID: ${socket.id}`);
-                socket.broadcast.emit("server-message", `${message}\nСобытие: server-message\nID: ${socket.id}`);
-            })
-            socket.on('disconnect', () => {
-                console.log(`Отключился:${socket.id}\nСобытие: disconnect\nID: ${socket.id}`);
-            })
-        })
+            socket.on("roomMessage", async ({ roomName, userName, message }) => {
+                console.log(`[${roomName}] ${userName}: ${message}`);
+                this.io.to(roomName).emit("roomMessage", `${userName}: ${message}`);
+            });
+
+            socket.on("leaveRoom", async ({ userName, roomName }) => {
+                console.log(`${userName} покинул комнату ${roomName}`);
+                socket.leave(roomName);
+
+                const user = await this.prisma.user.findFirst({ where: { socketId: socket.id } });
+                if (user) await this.prisma.user.delete({ where: { id: user.id } });
+
+                const room = await this.prisma.room.findUnique({
+                    where: { name: roomName },
+                    include: { users: true },
+                });
+
+                if (room && room.users.length === 0) {
+                    await this.prisma.room.delete({ where: { id: room.id } });
+                    console.log(`Комната "${roomName}" удалена (пустая)`);
+                } else {
+                    this.io.to(roomName).emit("roomMessage", `${userName} покинул комнату`);
+                }
+            });
+
+            socket.on("disconnect", async () => {
+                const user = await this.prisma.user.findFirst({ where: { socketId: socket.id } });
+                if (!user) return;
+
+                const room = await this.prisma.room.findUnique({
+                    where: { id: user.roomId! },
+                    include: { users: true },
+                });
+
+                await this.prisma.user.delete({ where: { id: user.id } });
+                console.log(`${user.name} отключился (${socket.id})`);
+
+                if (room) {
+                    this.io.to(room.name).emit("roomMessage", `${user.name} отключился`);
+
+                    const remaining = await this.prisma.user.findMany({ where: { roomId: room.id } });
+                    if (remaining.length === 0) {
+                        await this.prisma.room.delete({ where: { id: room.id } });
+                        console.log(`Комната "${room.name}" удалена`);
+                    }
+                }
+            });
+        });
     }
 
     public start() {
