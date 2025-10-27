@@ -1,27 +1,58 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-      <meta charset="UTF-8">
+      <meta charset="UTF-8" />
       <title>Чат с комнатами</title>
 </head>
 <body>
 <h2>Чат с комнатами</h2>
 
-<div>
-      <input id="username" placeholder="Ваш ник">
-      <input id="roomName" placeholder="Название комнаты">
-      <button id="joinBtn">Подключиться</button>
-      <button id="leaveBtn">Выйти</button>
-</div>
+<input type="text" id="userName" placeholder="Ваше имя" />
+<input type="text" id="roomName" placeholder="Название комнаты" />
+<button id="joinBtn">Подключиться</button>
+<button id="leaveBtn">Выйти</button>
 
-<div>
-      <input id="msg" placeholder="Сообщение">
+<div id="chat" style="margin-top: 20px; display: none">
+      <div id="messages" style="height: 200px; overflow-y: scroll; border: 1px solid #ccc"></div>
+      <input type="text" id="message" placeholder="Сообщение..." />
       <button id="sendBtn">Отправить</button>
 </div>
 
-<div id="messages" style="border:1px solid #ccc; height:200px; overflow-y:auto;"></div>
+<script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+<script>
+      const socket = io("http://localhost:3000");
+      const messages = document.getElementById("messages");
+      let roomName = "";
+      let userName = "";
 
-<script src="/socket.io/socket.io.js"></script>
-<script src="client.js"></script>
+      document.getElementById("joinBtn").onclick = () => {
+            userName = document.getElementById("userName").value.trim();
+            roomName = document.getElementById("roomName").value.trim();
+            if (!userName || !roomName) return alert("Введите имя и комнату");
+
+            socket.emit("joinRoom", { userName, roomName });
+            document.getElementById("chat").style.display = "block";
+      };
+
+      document.getElementById("sendBtn").onclick = () => {
+            const message = document.getElementById("message").value;
+            if (message.trim() !== "") {
+                  socket.emit("roomMessage", { roomName, userName, message });
+                  document.getElementById("message").value = "";
+            }
+      };
+
+      document.getElementById("leaveBtn").onclick = () => {
+            socket.emit("leaveRoom", { userName, roomName });
+            document.getElementById("chat").style.display = "none";
+      };
+
+      socket.on("roomMessage", (msg) => {
+            const p = document.createElement("p");
+            p.textContent = msg;
+            messages.appendChild(p);
+            messages.scrollTop = messages.scrollHeight;
+      });
+</script>
 </body>
 </html>
